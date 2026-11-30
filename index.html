@@ -982,6 +982,9 @@ function bindSeg(el, fn) { el.onclick = e => { const b = e.target.closest('butto
 const typeOpts = [{ v: 'all', l: L('Tutte', 'All') }, ...TYPES.filter(t => t !== 7).map(t => ({ v: t, l: EN ? t + 's' : 'a ' + t }))];
 // tipo da mostrare/scegliere nelle schermate admin: 7 per le partite giocate a 7
 const kindOf = m => m?.a7 ? 7 : m?.type;
+// scelta del tipo per chi inserisce le partite: il 7 contro 7 non si sceglie, nasce da 14 convocati e resta calcio a 8
+const TYPE_PICK = TYPES.filter(t => t !== 7);
+const kindLabel = m => typeLabel(m?.type) + (m?.a7 ? L(' (7 contro 7)', ' (7 v 7)') : '');
 const a7Note = () => L('Giocata 7 contro 7: conta come calcio a 8 (classifiche, statistiche e FantaNunnaree).', 'Played 7-a-side: it counts as an 8-a-side match (tables, stats and FantaNunnaree).');
 
 // ------------------------------------------------------------- SCHEDA GIOCATORE
@@ -1642,12 +1645,13 @@ function editMatchMeta(m, retro) {
   modal({
     title: m ? 'Dati partita' : retro ? 'Partita già giocata' : 'Nuova partita',
     body: `${retro ? '<p class="small muted">Per caricare partite passate: dopo i dati scegli le squadre e poi inserisci risultato e marcatori.</p>' : ''}
-      <label class="f">Tipo</label>${segHtml('mType', TYPES.map(t => ({ v: t, l: 'Calcio a ' + t })), kindOf(m) || 8)}<div class="tiny muted" style="margin-top:4px">Il calcio a 7 conta come calcio a 8 (classifiche, statistiche e FantaNunnaree): nel dettaglio partita compare la nota “giocata 7 contro 7”.</div>
+      <label class="f">Tipo</label>${segHtml('mType', TYPE_PICK.map(t => ({ v: t, l: 'Calcio a ' + t })), m?.type || 8)}<div class="tiny muted" style="margin-top:4px">Se i convocati sono 14 la partita si gioca 7 contro 7 ma resta calcio a 8 (classifiche, statistiche e FantaNunnaree): nel dettaglio partita compare solo la nota “giocata 7 contro 7”.</div>
       <label class="f">Data</label><input type="date" id="mDate" value="${m?.date || today}">
       <label class="f">Nota (facoltativa)</label><input type="text" id="mNote" value="${esc(m?.note || '')}" placeholder="Es. campo, recupero…">`,
     onOpen: el => bindSeg($('#mType', el), val => $$('#mType button', el).forEach(b => b.classList.toggle('on', b.dataset.v === val))),
     actions: [{ label: m ? 'Salva' : retro ? 'Avanti: squadre' : 'Avanti: convocati', cls: 'primary', fn: async el => {
-      const type = Number($('#mType .on', el).dataset.v), date = $('#mDate', el).value, note = $('#mNote', el).value;
+      const picked = Number($('#mType .on', el).dataset.v), date = $('#mDate', el).value, note = $('#mNote', el).value;
+      const type = m?.a7 && picked === 8 ? 7 : picked;
       if (!date) { toast('Inserisci la data', true); return false; }
       if (m && type !== kindOf(m)) {
         const warn = [];
@@ -1764,7 +1768,7 @@ async function editCallups(m, thenTeams) {
   const allHtml = () => pool.filter(p => (p.is_active || chosen.includes(p.id)) && (!q || p.name.toLowerCase().includes(q))).sort((a, b) => a.name.localeCompare(b.name, 'it'))
     .map(p => `<div class="pick"><span class="nm">${esc(p.name)}${roleTag(p.id)}</span><button class="tbtn ${chosen.includes(p.id) ? 'W on' : ''}" data-tog="${p.id}">${chosen.includes(p.id) ? '✓' : '+'}</button></div>`).join('');
   modal({
-    title: `Convocati · ${typeLabel(kindOf(m))} del ${fmtDate(m.date)}`,
+    title: `Convocati · ${kindLabel(m)} del ${fmtDate(m.date)}`,
     body: `<label class="f" for="cTxt" style="margin-top:0">1 · Incolla i cognomi (uno per riga o separati da virgola)</label>
       <textarea id="cTxt" rows="4" placeholder="Callari&#10;Citro L.&#10;Nunnari, Memolla, Parisi"></textarea>
       <div class="row" style="margin-top:6px"><button class="btn sm primary" id="cParse">Aggiungi dal testo</button><span class="tiny muted">Puoi incollare anche il messaggio di convocazione intero: leggo solo l'elenco numerato e tengo a parte le riserve. Va bene cognome, cognome e iniziale, cognome e nome o nome e cognome. Se il cognome è di due giocatori (es. Citro) e non c'è il nome, te lo chiedo.</span></div>
@@ -1775,13 +1779,13 @@ async function editCallups(m, thenTeams) {
       <div class="tiny muted" style="margin-top:4px">Il giocatore scelto vede la partita con il pulsante “Fai le squadre” e può dividere i convocati tra ${esc(TW)} e ${esc(TD)} finché la partita non è giocata. Tu puoi sempre modificarle.</div>`,
     onOpen: el => {
       // calcio a 7 e a 8 valgono uguale (classifiche e fanta): 14 convocati (o "calcio a 7" nel messaggio) = calcio a 7, 16 = calcio a 8
-      const setKind = nt => { m.type = nt === 7 ? 8 : nt; m.a7 = nt === 7; el.querySelector('header h2').textContent = `Convocati · ${typeLabel(nt)} del ${fmtDate(m.date)}`; };
+      const setKind = nt => { m.type = nt === 7 ? 8 : nt; m.a7 = nt === 7; el.querySelector('header h2').textContent = `Convocati · ${kindLabel(m)} del ${fmtDate(m.date)}`; };
       const autoKind = async () => {
         const k = kindOf(m), n = chosen.length;
         const want = k === 8 && (msgType === 7 || (!msgType && n === 14)) ? 7 : k === 7 && (msgType === 8 || (!msgType && n === 16)) ? 8 : null;
         if (!want) return;
         if (!await act(() => rpc('admin_update_match', { p_token: T(), p_match: m.id, p_type: want, p_date: m.date, p_note: m.note || '' }),
-          want === 7 ? `${n} convocati: partita impostata a calcio a 7 (conta come calcio a 8)` : `${n} convocati: partita impostata a calcio a 8`)) return;
+          want === 7 ? `${n} convocati: si gioca 7 contro 7, resta calcio a 8` : `${n} convocati: calcio a 8`)) return;
         setKind(want); msgType = null; redraw();
       };
       const redraw = () => { $('#cWarn', el).innerHTML = warnHtml(); $('#cChosen', el).innerHTML = chosenHtml(); $('#cAll', el).innerHTML = allHtml(); $('#cPend', el).innerHTML = pendHtml(); $('#cN', el).textContent = chosen.length; $('#cLm', el).innerHTML = lmOpts(); };
@@ -1898,7 +1902,7 @@ function editTeams(m, thenResult) {
   const rows = () => { const vis = list.filter(p => !q || p.name.toLowerCase().includes(q));
     return cu.length ? groupedRows(vis.map(p => p.id), btns) : vis.map(p => `<div class="pick"><span class="nm">${esc(p.name)}</span>${btns(p.id)}</div>`).join(''); };
   modal({
-    title: `${L('Squadre', 'Teams')} · ${typeLabel(kindOf(m))}`,
+    title: `${L('Squadre', 'Teams')} · ${kindLabel(m)}`,
     body: `${pres ? `<label class="f" for="tlm" style="margin-top:0">Chi fa le squadre</label><select id="tlm" style="margin-bottom:10px">${lmOpts()}</select>` : ''}
       <div id="tcount" style="margin-bottom:10px">${counts()}</div>
       ${pres && cu.length ? `<div class="row" style="margin-bottom:8px"><span class="small muted">${cu.length} convocati</span><button class="btn sm" id="tcu">Modifica convocati</button>${cu.length >= 4 ? '<button class="btn sm accent" id="tgen" title="Solo presidenti: proposte di squadre equilibrate per media voto e ruolo">🧪 Genera squadre (beta)</button>' : ''}</div>` : ''}
@@ -1947,7 +1951,7 @@ function editResult(m, openVotesDefault) {
     return [w, d];
   };
   modal({
-    title: `Risultato · ${typeLabel(kindOf(m))} ${fmtDate(m.date)}`, wide: true,
+    title: `Risultato · ${kindLabel(m)} ${fmtDate(m.date)}`, wide: true,
     body: `<div class="bigscore"><span class="team"><span class="dot W"></span>${esc(TW)}</span>
         <input type="number" min="0" id="sw" value="${m.score_w ?? ''}" inputmode="numeric"><b>–</b><input type="number" min="0" id="sd" value="${m.score_d ?? ''}" inputmode="numeric">
         <span class="team">${esc(TD)}<span class="dot D"></span></span></div>
@@ -2212,7 +2216,7 @@ function parseTabellino(grid, players) {
   }
   // tipo dedotto dal numero di giocatori
   const nW = rows.filter(r => r.team === 'W').length, nD = rows.filter(r => r.team === 'D').length, nMax = Math.max(nW, nD);
-  const typeGuess = nMax >= 10 ? 11 : nMax >= 8 ? 8 : nMax >= 7 ? 7 : 5;
+  const typeGuess = nMax >= 10 ? 11 : nMax >= 7 ? 8 : 5;
   if (!type) type = typeGuess; else if (type !== typeGuess && !(type === 8 && nMax === 7)) warn.push(`Il file dice calcio a ${type} ma le squadre hanno ${nW} e ${nD} giocatori.`);
   // risultato calcolato
   const calc = { W: 0, D: 0 };
@@ -2317,7 +2321,7 @@ function importPreview(res, src) {
     body: `${res.warn.length ? `<div class="card imp-warn"><b>Da controllare</b><ul>${res.warn.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}
       <div class="tiny muted">Letto da: ${esc(src)}. Niente è stato ancora salvato.</div>
       <label class="f" for="impTarget">Dove salvare</label>
-      <select id="impTarget"><option value="new">Nuova partita</option>${prog.map(m => `<option value="${m.id}" ${String(m.id) === st.target ? 'selected' : ''}>Partita già creata: ${esc(typeLabel(kindOf(m)))} · ${esc(fmtDate(m.date))}</option>`).join('')}</select>
+      <select id="impTarget"><option value="new">Nuova partita</option>${prog.map(m => `<option value="${m.id}" ${String(m.id) === st.target ? 'selected' : ''}>Partita già creata: ${esc(kindLabel(m))} · ${esc(fmtDate(m.date))}</option>`).join('')}</select>
       <div id="impMeta"></div>
       <label class="f" for="impLm">Lineup manager</label><select id="impLm"><option value="">— nessuno —</option>${plist.filter(p => p.is_active || p.id === st.lm).map(p => `<option value="${p.id}" ${p.id === st.lm ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>${res.lineupManager ? `<div class="tiny muted">dal file: <i>${esc(res.lineupManager.name)}</i></div>` : ''}
       <div class="bigscore" style="margin-top:14px"><span class="team"><span class="dot W"></span>${esc(TW)}</span>
@@ -2334,7 +2338,7 @@ function importPreview(res, src) {
         const m = tgt();
         $('#impMeta', el).innerHTML = m
           ? `<div class="small muted" style="margin-top:6px">Uso tipo e data della partita già creata. Le squadre già inserite verranno sostituite da quelle del file.</div>`
-          : `<label class="f">Tipo</label>${segHtml('impType', TYPES.map(t => ({ v: t, l: 'Calcio a ' + t })), st.type)}
+          : `<label class="f">Tipo</label>${segHtml('impType', TYPE_PICK.map(t => ({ v: t, l: 'Calcio a ' + t })), st.type === 7 ? 8 : st.type)}
              <div class="grid2"><div><label class="f" for="impDate">Data</label><input type="date" id="impDate" value="${st.date}"></div>
              <div><label class="f" for="impNote">Nota</label><input type="text" id="impNote" value="${esc(st.note)}"></div></div>`;
         if (!m) {
@@ -2397,7 +2401,8 @@ function importPreview(res, src) {
     if (dup) { toast(`${nameOf(rows[keys.indexOf(dup)])} compare due volte: togli una riga`, true); return false; }
     const sw = $('#isw', el).value, sd = $('#isd', el).value;
     if (sw === '' || sd === '') { toast('Inserisci il risultato finale', true); return false; }
-    const m = tgt(), type = effType(), date = m ? m.date : st.date;
+    const m = tgt(), date = m ? m.date : st.date;
+    const type = !m && st.type === 8 && rows.length === 14 ? 7 : effType();
     if (!date) { toast('Inserisci la data', true); return false; }
     const [cw, cd] = calc();
     if ((Number(sw) !== cw || Number(sd) !== cd) && !await confirmBox(`Il risultato ${esc(sw)}–${esc(sd)} non coincide con i marcatori (${cw}–${cd}). Salvo lo stesso?`, 'Salva lo stesso')) return false;
@@ -2406,7 +2411,7 @@ function importPreview(res, src) {
     const openVotes = type !== 5 && !!$('#impOpenVotes', el)?.checked;
     const news = rows.filter(r => r.pid == null);
     const nW = rows.filter(r => r.team === 'W').length, nD = rows.length - nW;
-    if (!await confirmBox(`Salvo <b>${esc(typeLabel(type))}</b> del <b>${esc(fmtDate(date))}</b>: ${esc(TW)} ${esc(sw)} – ${esc(sd)} ${esc(TD)}, ${nW} + ${nD} giocatori${news.length ? `, <b>${news.length} nuovi giocatori</b> da creare (${news.map(r => esc(nameOf(r))).join(', ')})` : ''}${openVotes ? `. Le votazioni si aprono per ${settings('vote_hours')} ore` : ''}.`, 'Salva')) return false;
+    if (!await confirmBox(`Salvo <b>${esc(typeLabel(type === 7 ? 8 : type) + (type === 7 ? ' (7 contro 7)' : ''))}</b> del <b>${esc(fmtDate(date))}</b>: ${esc(TW)} ${esc(sw)} – ${esc(sd)} ${esc(TD)}, ${nW} + ${nD} giocatori${news.length ? `, <b>${news.length} nuovi giocatori</b> da creare (${news.map(r => esc(nameOf(r))).join(', ')})` : ''}${openVotes ? `. Le votazioni si aprono per ${settings('vote_hours')} ore` : ''}.`, 'Salva')) return false;
     try {
       for (const r of news) {
         const nm = nameOf(r);
