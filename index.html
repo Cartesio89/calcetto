@@ -1521,7 +1521,7 @@ function openMatch(id) {
       verdict = !fav ? ` · ${L('squadre alla pari', 'teams level')}` : ` · ${L('favoriti', 'favourites')} ${esc(fav === 'W' ? TW : TD)} (+${fmtNum(Math.abs(diff))})`;
       if (played) verdict += res === undefined ? '' : !fav ? '' : res === fav ? ` · <span class="nb-ok">${L('rispettato', 'as expected')}</span>` : res === null ? ` · ${L('pareggio', 'draw')}` : ` · <b style="color:#d9534f">${L('sorpresa', 'upset')}</b>`;
     }
-    box.innerHTML = `📈 <span title="${esc(L('Per ogni squadra, media delle medie voto dei suoi giocatori calcolate sulle partite precedenti della stagione (stesso tipo). Chi non ha ancora una media non conta: tra parentesi quanti giocatori ce l\'hanno.', 'For each team, the average of its players\' ratings from the season\'s previous matches (same type). Players without a rating yet are left out: in brackets how many have one.'))}">${L('Media voto delle squadre prima della partita', 'Team ratings before the match')}</span>: ${esc(TW)} ${v(w)} – ${esc(TD)} ${v(d)}${verdict}`;
+    box.innerHTML = `📈 <span title="${esc(L('Per ogni squadra, media delle medie voto dei suoi giocatori calcolate sulle partite precedenti della stagione (stesso tipo). Chi non ha ancora una media non conta: tra parentesi quanti giocatori ce l\'hanno.', 'For each team, the average of its players\' ratings from the season\'s previous matches (same type). Players without a rating yet are left out: in brackets how many have one.'))}">${L('Media voto delle squadre prima della partita', 'Team ratings before the match')}</span>${x.base_type && x.base_type !== m.type ? ` <span class="tiny muted">(${L(`dalle partite a ${x.base_type}: ancora nessuno storico a ${m.type}`, `from ${x.base_type}-a-side matches: no ${m.type}-a-side history yet`)})</span>` : ''}: ${esc(TW)} ${v(w)} – ${esc(TD)} ${v(d)}${verdict}`;
   }).catch(e => { const box = mo.el.querySelector('#mxExp'); if (box) box.textContent = e.message; });
   const loadStr = () => {
     const box = mo.el.querySelector('#mxStr'); if (!box) return;
@@ -1539,7 +1539,7 @@ function openMatch(id) {
       const det = ['W', 'D'].map(t => `<div style="flex:1;min-width:140px"><b>${esc(t === 'W' ? TW : TD)}</b>${x.players.filter(p => p.team === t).map(p => `<div class="tiny">${esc(pname(p.id))}${p.gk ? ' (P)' : ''} <b>${fmtNum(Number(p.forza))}</b> <span class="muted">${p.n ? `${p.n} ${p.n === 1 ? 'partita' : 'partite'}${p.mv != null ? ` · voto ${fmtVote(Number(p.mv))}` : ''}` : 'nessuna partita precedente'}</span></div>`).join('')}</div>`).join('');
       const f1 = n => n == null ? '–' : `<b>${fmtNum(Number(n))}</b>`;
       const split = w && d ? `<br><span class="small">Movimento: ${esc(TW)} ${f1(w.out)} – ${esc(TD)} ${f1(d.out)}${w.out != null && d.out != null ? ` <span class="tiny muted">(${Number(w.out) >= Number(d.out) ? '+' : ''}${fmtNum(Number(w.out) - Number(d.out))})</span>` : ''} · Portiere: ${esc(TW)} ${w.gk_n ? f1(w.gk) : '<span class="muted">nessuno</span>'} – ${esc(TD)} ${d.gk_n ? f1(d.gk) : '<span class="muted">nessuno</span>'}</span>` : '';
-      box.innerHTML = `💪 <b>Forza</b> <span class="tiny muted">(test, solo tu · ${x.prev_matches} partite precedenti)</span> ${sw('season')} ${sw('all')}<br>${esc(TW)} ${v(w)} – ${esc(TD)} ${v(d)}${verdict}${split} · <a href="#" data-strdet>dettaglio</a>
+      box.innerHTML = `💪 <b>Forza</b> <span class="tiny muted">(test, solo tu · ${x.prev_matches} partite precedenti${x.base_type && x.base_type !== m.type ? ` a ${x.base_type}` : ''})</span> ${sw('season')} ${sw('all')}<br>${esc(TW)} ${v(w)} – ${esc(TD)} ${v(d)}${verdict}${split} · <a href="#" data-strdet>dettaglio</a>
         <div data-strbox class="row" style="display:${S.ui.strDet ? 'flex' : 'none'};align-items:flex-start;gap:10px;margin-top:6px">${det}</div>`;
     }).catch(e => { box.textContent = e.message; });
   };
@@ -1681,15 +1681,25 @@ const roleGrp = id => {
   return ROLE_GRP[rs[0]] ?? 4;
 };
 // voto medio (voto pulito) nella stagione e nel tipo di partita, come in Classifica
+// calcio a 11: finché la stagione non ha almeno 3 partite a 11 giocate prima di questa, medie e proposte usano le partite a 8
+const PRED_MIN_11 = 3;
+async function predType(m) {
+  if (m.type !== 11) return m.type;
+  const list = await loadMatches().catch(() => []);
+  const n = list.filter(x => x.type === 11 && x.status === 'giocata' && (x.date < m.date || (x.date === m.date && x.id < m.id))).length;
+  return n >= PRED_MIN_11 ? 11 : 8;
+}
 async function loadAvgs(m) {
-  const key = `${S.season}|${m.type}`; S.avgs ||= {};
+  const t = await predType(m);
+  const key = `${S.season}|${t}`; S.avgs ||= {};
   if (!S.avgs[key]) {
-    const rows = S.stats?.key === key ? S.stats.rows : await rpc('get_stats', { p_token: T(), p_season: S.season, p_type: m.type }).catch(() => []);
+    const rows = S.stats?.key === key ? S.stats.rows : await rpc('get_stats', { p_token: T(), p_season: S.season, p_type: t }).catch(() => []);
     S.avgs[key] = Object.fromEntries((rows || []).map(r => [r.id, r]));
   }
-  S.curAvg = S.avgs[key];
+  S.curAvg = S.avgs[key]; S.curAvgType = t; S.curAvgMatch = m.id;
   return S.curAvg;
 }
+const predNote = (m, t) => t !== m.type ? L(` · nessuno storico a ${m.type}: uso le partite a ${t}`, ` · no ${m.type}-a-side history yet: using ${t}-a-side matches`) : '';
 const GRP_LBL = () => [L('Portieri', 'Goalkeepers'), L('Difensori', 'Defenders'), L('Centrocampisti', 'Midfielders'), L('Attaccanti', 'Forwards'), L('Ruolo non indicato', 'No role')];
 const byRole = ids => [...ids].sort((a, b) => roleGrp(a) - roleGrp(b) || pname(a).localeCompare(pname(b), 'it'));
 async function loadRoles(force) {
@@ -1880,7 +1890,7 @@ function openTeamGen(m, ids, apply) {
   const col = (list, t) => `<div style="flex:1;min-width:150px"><div style="font-weight:700;margin-bottom:4px"><span class="dot ${t}"></span> ${esc(t === 'W' ? TW : TD)} · ${list.length} · ${L('media', 'avg')} <b>${fmtNum(avg(list))}</b></div>
     ${byRole(list).map(id => `<div class="small">${esc(pname(id))} <span class="tiny muted">${esc(['P', 'D', 'C', 'A', '–'][roleGrp(id)])} · ${S.curAvg?.[id]?.mv != null ? fmtVote(S.curAvg[id].mv) : L('senza voto', 'no rating')}</span></div>`).join('')}</div>`;
   const mo = modal({ title: L('Genera squadre (beta)', 'Generate teams (beta)'), wide: true,
-    body: `<p class="tiny muted" style="margin-top:0">${L(`Solo presidenti. Proposte calcolate su media voto della stagione (${typeLabel(m.type)}) e ruolo: stessa media il più possibile, un portiere per parte, difensori, centrocampisti e attaccanti distribuiti. Chi non ha ancora un voto conta come la media dei convocati (${fmtVote(Math.round(base * 100) / 100)}). Scegli una proposta: la vedi applicata e puoi ancora spostare i giocatori prima di salvare.`, `Presidents only. Proposals based on season average rating (${typeLabel(m.type)}) and role: averages as close as possible, one goalkeeper per side, defenders, midfielders and forwards spread out. Players without a rating count as the call-up average (${fmtVote(Math.round(base * 100) / 100)}). Pick a proposal: it is applied and you can still move players before saving.`)}</p>
+    body: `<p class="tiny muted" style="margin-top:0">${L(`Solo presidenti. Proposte calcolate su media voto della stagione (${typeLabel(S.curAvgType || m.type)}${predNote(m, S.curAvgType || m.type)}) e ruolo: stessa media il più possibile, un portiere per parte, difensori, centrocampisti e attaccanti distribuiti. Chi non ha ancora un voto conta come la media dei convocati (${fmtVote(Math.round(base * 100) / 100)}). Scegli una proposta: la vedi applicata e puoi ancora spostare i giocatori prima di salvare.`, `Presidents only. Proposals based on season average rating (${typeLabel(S.curAvgType || m.type)}${predNote(m, S.curAvgType || m.type)}) and role: averages as close as possible, one goalkeeper per side, defenders, midfielders and forwards spread out. Players without a rating count as the call-up average (${fmtVote(Math.round(base * 100) / 100)}). Pick a proposal: it is applied and you can still move players before saving.`)}</p>
       ${sug.map((x, i) => `<div class="card" style="margin:8px 0;padding:10px"><div class="row" style="margin-bottom:6px"><b>${L('Proposta', 'Proposal')} ${i + 1}</b><span class="small muted">${L('differenza di media', 'average difference')} ${fmtNum(Math.abs(avg(x.W) - avg(x.D)))}</span><span class="spacer"></span><button class="btn sm primary" data-gen="${i}">${L('Usa questa', 'Use this')}</button></div>
         <div class="row" style="align-items:flex-start;gap:12px">${col(x.W, 'W')}${col(x.D, 'D')}</div></div>`).join('')}`,
     onOpen: el => el.addEventListener('click', e => { const b = e.target.closest('[data-gen]'); if (!b) return; apply(sug[Number(b.dataset.gen)]); el._close(); }) });
@@ -1889,7 +1899,7 @@ function openTeamGen(m, ids, apply) {
 
 function editTeams(m, thenResult) {
   const pres = isPres();
-  if (!S.roles || S.curAvg !== S.avgs?.[`${S.season}|${m.type}`]) return Promise.all([loadRoles(), loadAvgs(m)]).then(() => editTeams(m, thenResult));
+  if (!S.roles || S.curAvgMatch !== m.id) return Promise.all([loadRoles(), loadAvgs(m)]).then(() => editTeams(m, thenResult));
   const sel = {}; m.players.forEach(p => sel[p.id] = p.team);
   const cu = callupIds(m);
   const list = cu.length ? cu.map(id => S.boot.players.find(x => x.id === id)).filter(Boolean) : activePlayers();
