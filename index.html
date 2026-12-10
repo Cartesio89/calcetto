@@ -1442,6 +1442,7 @@ async function viewPartite(v) {
 }
 function openMatch(id) {
   const m = S.matches.list.find(x => x.id === id); if (!m) return;
+  setCuGk(m);
   // votazione aperta: ricarico subito il numero di votanti dal server
   if (isPres() && m.votes_open) loadMatches(true).then(list => { const f = list.find(x => x.id === id); const el = $('[data-voters]'); if (f && el) el.textContent = f.voters; }).catch(() => {});
   const played = m.status === 'giocata';
@@ -1673,8 +1674,10 @@ function editMatchMeta(m, retro) {
 // ---- CONVOCATI: ordine per ruolo (primo ruolo indicato nella scheda): portieri, difensori, centrocampisti, attaccanti
 const ROLE_GRP = { P: 0, DC: 1, DD: 1, DS: 1, B: 1, TS: 1, TD: 1, E: 2, M: 2, C: 2, CC: 2, CM: 2, T: 2, W: 3, A: 3, PC: 3, AT: 3 };
 // vale il primo ruolo; eccezione: un esterno (E) che ha anche un ruolo da difensore va tra i difensori (es. E/DD)
+let CU_GK = new Set();   // convocati dichiarati portieri per la partita aperta (giocatori di movimento in porta)
+const setCuGk = m => { CU_GK = new Set((m?.callups || []).filter(c => c.gk).map(c => c.id)); return CU_GK; };
 const roleGrp = id => {
-  if (isGkId(id)) return 0;
+  if (isGkId(id) || CU_GK.has(id)) return 0;
   const rs = String(S.roles?.[id] || '').trim().toUpperCase().split(/[\/,\s]+/).filter(Boolean);
   if (!rs.length) return 4;
   if (rs[0] === 'E' && rs.slice(1).some(r => ROLE_GRP[r] === 1)) return 1;
@@ -1713,7 +1716,7 @@ const roleTag = id => { const a = S.curAvg?.[id], parts = [S.roles?.[id] ? esc(S
 // righe raggruppate per ruolo; cell(id) = contenuto a destra del nome
 const groupedRows = (ids, cell, link) => { const out = []; let g = -1;
   for (const id of byRole(ids)) { const k = roleGrp(id); if (k !== g) { g = k; out.push(`<div class="grp-h">${esc(GRP_LBL()[k])}</div>`); }
-    out.push(`<div class="pick"><span class="nm">${link ? plink(id) : esc(pname(id))}${roleTag(id)}</span>${cell(id)}</div>`); }
+    out.push(`<div class="pick"><span class="nm">${k === 0 ? `<i class="pd gk" ${CU_GK.has(id) ? `title="${L('In porta in questa partita', 'In goal in this match')}"` : ''}></i> ` : ''}${link ? plink(id) : esc(pname(id))}${roleTag(id)}</span>${cell(id)}</div>`); }
   return out.join(''); };
 const canMakeTeams = m => !!m && m.status === 'programmata' && !isPres() && !isGuest() && !!me() && m.lineup_manager === me().id;
 
@@ -1765,6 +1768,10 @@ async function editCallups(m, thenTeams) {
   const pool = S.boot.players.filter(p => !p.is_guest);
   let chosen = callupIds(m);
   if (!chosen.length && m.players.length) chosen = m.players.map(p => p.id);   // partita con squadre già fatte: parto da quelle
+  const gkSel = new Set(setCuGk(m));
+  if (!gkSel.size) m.players.forEach(p => { if (p.in_goal && !isGkId(p.id)) gkSel.add(p.id); });
+  const gkStart = [...gkSel].sort().join(',');
+  CU_GK = gkSel;
   let q = '', lm = m.lineup_manager ?? '', pending = [], msgType = null, parsed = false;
   const warns = () => callupWarnings(kindOf(m), msgType, chosen.length);
   const warnHtml = () => !parsed ? '' : warns().map(w => `<div class="card small" style="margin:6px 0;padding:8px 10px;border-color:var(--warn)">⚠️ ${esc(w.txt)} <button class="btn sm" data-fixtype="${w.fix}">Imposta calcio a ${w.fix}</button></div>`).join('');
@@ -1772,7 +1779,8 @@ async function editCallups(m, thenTeams) {
   const lmOpts = () => '<option value="">— nessuno (le faccio io) —</option>' + [...pool].filter(p => p.is_active || p.id === m.lineup_manager)
     .sort((a, b) => (chosen.includes(b.id) - chosen.includes(a.id)) || a.name.localeCompare(b.name, 'it'))
     .map(p => `<option value="${p.id}" ${String(p.id) === String(lm) ? 'selected' : ''}>${esc(p.name)}${chosen.includes(p.id) ? '' : ' (non convocato)'}</option>`).join('');
-  const chosenHtml = () => chosen.length ? groupedRows(chosen, id => `<button class="btn sm" data-rm="${id}" aria-label="Togli">✕</button>`) : '<div class="muted small" style="padding:8px 0">Nessun convocato.</div>';
+  const gkBox = id => isGkId(id) ? '' : `<label class="row tiny" style="gap:3px;cursor:pointer;margin-right:6px" title="Gioca in porta in questa partita: pallone arancione e primo in lista, come un portiere"><input type="checkbox" data-gk="${id}" ${gkSel.has(id) ? 'checked' : ''}> in porta</label>`;
+  const chosenHtml = () => chosen.length ? groupedRows(chosen, id => `${gkBox(id)}<button class="btn sm" data-rm="${id}" aria-label="Togli">✕</button>`) : '<div class="muted small" style="padding:8px 0">Nessun convocato.</div>';
   const pendHtml = () => pending.map((x, i) => `<div class="card small" style="margin:6px 0;padding:8px 10px">${x.status === 'riserva' ? 'Riserva ' : ''}«${esc(x.raw)}»: ${!x.candidates.length ? '<span class="muted">non trovato</span> <button class="btn sm" data-pok="' + i + '">Ignora</button>'
       : `${x.status === 'riserva' ? 'non aggiunta. Aggiungi' : x.status === 'simile' ? 'forse' : 'quale?'} ${x.candidates.map(id => `<button class="btn sm" data-pick="${i}" data-id="${id}">${esc(pname(id))}</button>`).join(' ')} <button class="btn sm" data-pok="${i}">Nessuno</button>`}</div>`).join('');
   const allHtml = () => pool.filter(p => (p.is_active || chosen.includes(p.id)) && (!q || p.name.toLowerCase().includes(q))).sort((a, b) => a.name.localeCompare(b.name, 'it'))
@@ -1800,6 +1808,7 @@ async function editCallups(m, thenTeams) {
       };
       const redraw = () => { $('#cWarn', el).innerHTML = warnHtml(); $('#cChosen', el).innerHTML = chosenHtml(); $('#cAll', el).innerHTML = allHtml(); $('#cPend', el).innerHTML = pendHtml(); $('#cN', el).textContent = chosen.length; $('#cLm', el).innerHTML = lmOpts(); };
       $('#cQ', el).oninput = e => { q = e.target.value.toLowerCase(); $('#cAll', el).innerHTML = allHtml(); };
+      el.addEventListener('change', e => { const g = e.target.closest('[data-gk]'); if (!g) return; const id = Number(g.dataset.gk); g.checked ? gkSel.add(id) : gkSel.delete(id); $('#cChosen', el).innerHTML = chosenHtml(); });
       $('#cLm', el).onchange = e => lm = e.target.value;
       $('#cParse', el).onclick = () => {
         const { main, reserves, type: tt } = parseCallupText($('#cTxt', el).value);
@@ -1816,7 +1825,7 @@ async function editCallups(m, thenTeams) {
         toast(`${n} aggiunti${reserves.length ? ` · ${reserves.length} riserve non aggiunte` : ''}${pending.length - reserves.length > 0 ? ` · ${pending.length - reserves.length} da chiarire` : ''}`);
       };
       el.addEventListener('click', e => {
-        const rm = e.target.closest('[data-rm]'); if (rm) { chosen = chosen.filter(x => x !== Number(rm.dataset.rm)); return redraw(); }
+        const rm = e.target.closest('[data-rm]'); if (rm) { chosen = chosen.filter(x => x !== Number(rm.dataset.rm)); gkSel.delete(Number(rm.dataset.rm)); return redraw(); }
         const tg = e.target.closest('[data-tog]'); if (tg) { const id = Number(tg.dataset.tog); chosen.includes(id) ? chosen = chosen.filter(x => x !== id) : add(id); return redraw(); }
         const pk = e.target.closest('[data-pick]'); if (pk) { add(Number(pk.dataset.id)); pending.splice(Number(pk.dataset.pick), 1); return redraw(); }
         const po = e.target.closest('[data-pok]'); if (po) { pending.splice(Number(po.dataset.pok), 1); return redraw(); }
@@ -1838,6 +1847,8 @@ async function editCallups(m, thenTeams) {
     const w = callupWarnings(m.type, msgType, chosen.length);
     if (w.length && !await confirmBox(`${w.map(x => esc(x.txt)).join(' ')} Salvo comunque? (Il tipo si cambia da “Dati partita” o con il pulsante nell'avviso.)`, 'Salva comunque')) return false;
     if (!await act(() => rpc('admin_set_callups', { p_token: T(), p_match: m.id, p_players: chosen }))) return false;
+    const gkNow = chosen.filter(id => gkSel.has(id));
+    if ((gkNow.length || gkStart) && [...gkNow].sort().join(',') !== gkStart && !await act(() => rpc('admin_set_callup_gk', { p_token: T(), p_match: m.id, p_players: gkNow }))) return false;
     // chi non è più convocato esce anche dalle squadre (solo se la partita non è giocata)
     if (m.status === 'programmata' && m.players.some(p => !chosen.includes(p.id))) {
       const keep = m.players.filter(p => chosen.includes(p.id));
@@ -1899,6 +1910,7 @@ function openTeamGen(m, ids, apply) {
 
 function editTeams(m, thenResult) {
   const pres = isPres();
+  setCuGk(m);
   if (!S.roles || S.curAvgMatch !== m.id) return Promise.all([loadRoles(), loadAvgs(m)]).then(() => editTeams(m, thenResult));
   const sel = {}; m.players.forEach(p => sel[p.id] = p.team);
   const cu = callupIds(m);
