@@ -2774,13 +2774,16 @@ async function viewFanta(v) {
     const where = {}; if (teamsOk) nextM.players.forEach(p => where[p.id] = p.team);
     const conv = id => teamsOk && where[id] ? 0 : 1;
     const badge = id => !teamsOk ? '' : where[id] ? `<span class="tmb ${where[id]}">${esc(where[id] === 'W' ? TW : TD)}</span>` : `<span class="tmb no">${L('non convocato', 'not called up')}</span>`;
-    const gkList = S.boot.players.filter(p => p.is_gk && p.is_active).sort((a, b) => conv(a.id) - conv(b.id) || a.name.localeCompare(b.name, 'it'));
+    // portieri di giornata: giocatori di movimento dichiarati in porta per la prossima partita (schierabili in P oppure in movimento)
+    const occGk = new Set((nextM?.callups || []).filter(c => c.gk).map(c => c.id));
+    (nextM?.players || []).forEach(p => { if (p.in_goal && !isGkId(p.id)) occGk.add(p.id); });
+    const gkList = S.boot.players.filter(p => (p.is_gk || occGk.has(p.id)) && p.is_active).sort((a, b) => conv(a.id) - conv(b.id) || a.name.localeCompare(b.name, 'it'));
     const rosterPick = [...rosterRows].sort((a, b) => conv(a.player_id) - conv(b.player_id) || b.now - a.now);
     const rosterSet = new Set(mine.roster.map(r => r.player_id));
     const teamsHtml = () => {
       if (!teamsOk) return `<div class="card"><div>${L(`<b>Giornata da creare</b>, ma inizia a schierare la tua top ${lineupSize}.`, `<b>Matchday not set yet</b>, but start picking your top ${lineupSize}.`)}</div>${nextM ? `<div class="tiny muted" style="margin-top:4px">${L(`${esc(typeLabel(nextM.type))} del ${esc(fmtDate(nextM.date))} in programma: le squadre non sono ancora state fatte.`, `${esc(typeLabel(nextM.type))} match on ${esc(fmtDate(nextM.date))}: the teams have not been picked yet.`)}</div>` : ''}</div>`;
       const lab = id => st.gk === id ? `<span class="pill live">${L('P', 'GK')}</span>` : st.mov.includes(id) ? `<span class="pill live">${L('in campo', 'picked')}</span>` : rosterSet.has(id) ? `<span class="pill">${L('in rosa', 'in squad')}</span>` : '';
-      const col = t => `<div><div class="fnext-h"><span class="dot ${t}"></span>${esc(t === 'W' ? TW : TD)}</div>${sortLineup(nextM.players.filter(p => p.team === t)).map(p => `<div class="fnext-p ${rosterSet.has(p.id) || st.gk === p.id ? 'mine' : ''}"><i class="pd ${isGkId(p.id) ? 'gk' : ''}"></i><span>${esc(pname(p.id))}</span>${lab(p.id)}</div>`).join('') || `<div class="muted small" style="padding:6px 0">${L('Nessuno', 'Nobody')}</div>`}</div>`;
+      const col = t => `<div><div class="fnext-h"><span class="dot ${t}"></span>${esc(t === 'W' ? TW : TD)}</div>${sortLineup(nextM.players.filter(p => p.team === t)).map(p => `<div class="fnext-p ${rosterSet.has(p.id) || st.gk === p.id ? 'mine' : ''}"><i class="pd ${isGkIn(p) ? 'gk' : ''}"></i><span>${esc(pname(p.id))}</span>${lab(p.id)}</div>`).join('') || `<div class="muted small" style="padding:6px 0">${L('Nessuno', 'Nobody')}</div>`}</div>`;
       return `<div class="card"><div class="row"><h2 style="margin:0">${L('Squadre della giornata', 'Matchday teams')}</h2><div class="spacer"></div><span class="pill">${esc(typeLabel(nextM.type))} · ${esc(fmtDate(nextM.date))}</span></div>
         <div class="tiny muted" style="margin:4px 0 8px">${L('Chi non gioca prende 0: schiera chi è in squadra. In evidenza i giocatori della tua rosa.', 'Players who don\'t play score 0: pick those who are on a team. Your squad players are highlighted.')}</div><div class="fnext-cols">${col('W')}${col('D')}</div></div>`;
     };
@@ -2795,7 +2798,7 @@ async function viewFanta(v) {
         ${pitchHtml(st, ro, where, teamsOk, me().id)}
         ${ro ? '' : `<div class="tiny muted" style="text-align:center;margin:-4px 0 10px">${L('Tocca un giocatore in campo per toglierlo. I posti liberi valgono 0.', 'Tap a player on the pitch to remove them. Empty slots score 0.')}</div>`}
         <h3 id="gkL" style="font-size:17px;margin:10px 0 2px">${L('Portiere (P)', 'Goalkeeper (GK)')} <span class="tiny muted">· ${L('sempre disponibili, non si comprano', 'always available, not bought')}</span></h3>
-        ${gkList.map(p => `<div class="pick"><span class="nm">${esc(p.name)}<span class="pst">${fpsLine(fps, p.id)}</span></span>${badge(p.id)}<button class="tbtn sel ${st.gk === p.id ? 'on' : ''}" data-gk="${p.id}" ${ro ? 'disabled' : ''}>${st.gk === p.id ? L('In porta', 'In goal') : L('Scegli', 'Pick')}</button></div>`).join('') || `<div class="muted small">${L('Nessun portiere segnato GK.', 'No goalkeepers marked as GK.')}</div>`}
+        ${gkList.map(p => `<div class="pick"><span class="nm">${esc(p.name)}${occGk.has(p.id) ? ` <span class="pill" title="${L('Giocatore di movimento in porta in questa partita: puoi schierarlo in P oppure tra i giocatori di movimento', 'Outfield player in goal in this match: pick him as GK or as an outfield player')}">${L('in porta in questa partita', 'in goal this match')}</span>` : ''}<span class="pst">${fpsLine(fps, p.id)}</span></span>${badge(p.id)}<button class="tbtn sel ${st.gk === p.id ? 'on' : ''}" data-gk="${p.id}" ${ro ? 'disabled' : ''}>${st.gk === p.id ? L('In porta', 'In goal') : L('Scegli', 'Pick')}</button></div>`).join('') || `<div class="muted small">${L('Nessun portiere segnato GK.', 'No goalkeepers marked as GK.')}</div>`}
         <h3 id="luL" style="font-size:17px;margin:14px 0 2px">${L('Movimento', 'Outfield')} <span class="tiny muted">${st.mov.length}/${movSize}</span></h3>
         ${rosterPick.length ? rosterPick.map(r => `<div class="pick"><span class="nm">${esc(r.name)}<span class="pst">${fpsLine(fps, r.player_id)}</span></span>${badge(r.player_id)}<button class="tbtn sel ${st.mov.includes(r.player_id) ? 'on' : ''}" data-lu="${r.player_id}" ${ro ? 'disabled' : ''}>${st.mov.includes(r.player_id) ? L('In campo', 'Picked') : L('Schiera', 'Pick')}</button></div>`).join('') : `<div class="muted small">${L('Prima compra i giocatori nel Mercato.', 'Buy players in the Market first.')}</div>`}
         ${ro ? '' : `<div class="row" style="margin-top:10px"><div class="spacer"></div><button class="btn primary" data-savelu>${L('Salva formazione', 'Save lineup')}</button></div>`}`;
@@ -2811,9 +2814,9 @@ async function viewFanta(v) {
       if (e.target.closest('[data-gomarket]')) { u.fantaTab = 'mercato'; navPush(); return viewFanta(v); }
       if (!ro) {
         const lu = e.target.closest('[data-lu]');
-        if (lu) { const id = Number(lu.dataset.lu); if (st.mov.includes(id)) st.mov = st.mov.filter(x => x !== id); else { if (st.mov.length >= movSize) return toast(L(`Massimo ${movSize} giocatori di movimento: togline uno dal campo`, `Maximum ${movSize} outfield players: remove one from the pitch`), true); st.mov.push(id); } return drawDraft(); }
+        if (lu) { const id = Number(lu.dataset.lu); if (st.mov.includes(id)) st.mov = st.mov.filter(x => x !== id); else { if (st.mov.length >= movSize) return toast(L(`Massimo ${movSize} giocatori di movimento: togline uno dal campo`, `Maximum ${movSize} outfield players: remove one from the pitch`), true); st.mov.push(id); if (st.gk === id) st.gk = null; } return drawDraft(); }
         const gb = e.target.closest('[data-gk]');
-        if (gb) { const id = Number(gb.dataset.gk); st.gk = st.gk === id ? null : id; return drawDraft(); }
+        if (gb) { const id = Number(gb.dataset.gk); st.gk = st.gk === id ? null : id; if (st.gk === id && st.mov.includes(id)) { st.mov = st.mov.filter(x => x !== id); toast(L(`${pname(id)} passa in porta: tolto dal movimento`, `${pname(id)} moves to goal: removed from outfield`)); } return drawDraft(); }
         const pm = e.target.closest('[data-pmov]');
         if (pm) { const id = Number(pm.dataset.pmov); st.mov = st.mov.filter(x => x !== id); return drawDraft(); }
         if (e.target.closest('[data-pgk]')) { st.gk = null; return drawDraft(); }
