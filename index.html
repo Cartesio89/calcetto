@@ -248,6 +248,9 @@ details.box > div{padding:0 14px 12px}
 .match .hl-row{margin:8px 0 2px;display:flex;align-items:center;gap:8px}
 .match .hl-row .yt-btn{margin-left:auto}
 .yt-btn{background:#ff0033;color:#fff;text-decoration:none}
+.ph-btn{background:#1f3a5f;color:#fff}
+.ph-view img{display:block;width:100%;height:auto;border-radius:10px}
+.ph-view .ph-wait{padding:40px 0;text-align:center}
 .yt-btn svg{width:13px;height:13px}
 .mx-shirts .hl-mid{display:flex;flex-direction:column;align-items:center;gap:6px}
 .mx-shirts .hl-mid .hl-btn{padding:4px 10px;font-size:12px;gap:5px}
@@ -1338,6 +1341,37 @@ const ytOf = m => m?.yt || null;
 const ytSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M23 7.2a3 3 0 0 0-2.1-2.1C19 4.6 12 4.6 12 4.6s-7 0-8.9.5A3 3 0 0 0 1 7.2 31 31 0 0 0 .6 12a31 31 0 0 0 .4 4.8 3 3 0 0 0 2.1 2.1c1.9.5 8.9.5 8.9.5s7 0 8.9-.5a3 3 0 0 0 2.1-2.1 31 31 0 0 0 .4-4.8 31 31 0 0 0-.4-4.8zM9.7 15.1V8.9l5.8 3.1z"/></svg>';
 const ytBtn = m => ytOf(m) ? `<a class="hl-btn yt-btn" data-yt href="${esc(ytOf(m))}" target="_blank" rel="noopener">${ytSvg}YouTube</a>` : '';
 const hasVideo = m => !!(highlightOf(m) || ytOf(m));
+// foto della partita: una sola, caricata dai presidenti, visibile ai giocatori con accesso (non agli ospiti)
+const hasPhoto = m => !!m?.has_photo && !isGuest();
+const phBtn = m => hasPhoto(m) ? `<button type="button" class="hl-btn ph-btn" data-ph="${m.id}">📷 ${L('Foto', 'Photo')}</button>` : '';
+async function openPhoto(m) {
+  S.photos ||= {};
+  const mo = modal({ title: `${L('Foto', 'Photo')} · ${typeLabel(m.type)} ${fmtDate(m.date)}`, wide: true,
+    body: `<div class="ph-view">${S.photos[m.id] ? `<img src="${S.photos[m.id]}" alt="">` : `<div class="ph-wait muted">${L('Carico la foto…', 'Loading photo…')}</div>`}</div>` });
+  if (S.photos[m.id]) return;
+  try {
+    const r = await rpc('get_match_photo', { p_token: T(), p_match: m.id });
+    const box = mo.el.querySelector('.ph-view'); if (!box) return;
+    if (!r?.img) { box.innerHTML = `<div class="ph-wait muted">${L('Nessuna foto per questa partita.', 'No photo for this match.')}</div>`; return; }
+    S.photos[m.id] = r.img; box.innerHTML = `<img src="${r.img}" alt="">`;
+  } catch (e) { const box = mo.el.querySelector('.ph-view'); if (box) box.innerHTML = `<div class="ph-wait muted">${esc(e.message || 'Errore')}</div>`; }
+}
+// compressione nel telefono prima del caricamento: lato lungo max 1600 px, JPEG; se pesa troppo riduco ancora
+async function compressPhoto(file) {
+  let src;
+  try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+  catch { src = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Immagine non leggibile: usa una foto JPG o PNG.')); i.src = URL.createObjectURL(file); }); }
+  const w0 = src.width, h0 = src.height; let out = '';
+  for (const [max, q] of [[1600, .82], [1600, .72], [1280, .72], [1024, .68], [900, .6]]) {
+    const k = Math.min(1, max / Math.max(w0, h0)), c = document.createElement('canvas');
+    c.width = Math.round(w0 * k); c.height = Math.round(h0 * k);
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(src, 0, 0, c.width, c.height);
+    out = c.toDataURL('image/jpeg', q);
+    if (out.length <= 700000) break;
+  }
+  if (!out.startsWith('data:image/jpeg')) throw new Error('Il browser non riesce a comprimere la foto.');
+  return out;
+}
 const hlBtn = (m, cls = '') => highlightOf(m) ? `<button type="button" class="hl-btn ${cls}" data-hl="${m.id}"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 1.2v9.6L10.6 6z" fill="currentColor"/></svg>Highlights</button>` : '';
 const hlListBtn = () => `<button type="button" class="hl-btn hl-list-btn" data-hllist aria-label="Highlights"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 1.2v9.6L10.6 6z" fill="currentColor"/></svg><span class="hl-txt">Highlights</span></button>`;
 async function openHighlightList() {
@@ -1420,7 +1454,7 @@ async function viewPartite(v) {
       <div class="row"><b>${esc(typeLabel(m.type))}</b><span class="muted small">${esc(fmtDate(m.date))}</span><span class="open-hint">${L('apri per i dettagli ›', 'tap for details ›')}</span><div class="spacer"></div>${canMakeTeams(m) ? `<span class="pill live">${L('Fai tu le squadre', 'You pick the teams')}</span>` : ''}${matchStatusPills(m)}</div>
       ${!played && m.callups?.length ? `<div class="small muted">${m.callups.length} ${L('convocati', 'called up')}${m.lineup_manager ? ` · ${L('squadre', 'teams')}: ${esc(pname(m.lineup_manager))}` : ''}</div>` : ''}
       ${m.note ? `<div class="small muted">${esc(m.note)}</div>` : ''}
-      ${hasVideo(m) ? `<div class="hl-row">${hlBtn(m)}${ytBtn(m)}</div>` : ''}
+      ${hasVideo(m) || hasPhoto(m) ? `<div class="hl-row">${hlBtn(m)}${phBtn(m)}${ytBtn(m)}</div>` : ''}
       ${me ? `<div class="small" style="margin-top:4px"><span class="team"><span class="dot ${me.team}"></span>${esc(pname(pid))} ${L('con i', 'with')} ${esc(me.team === 'W' ? TW : TD)}</span>${played ? ` · <b>${m.score_w === m.score_d ? L('pareggio', 'draw') : (me.team === 'W') === (m.score_w > m.score_d) ? L('vittoria', 'win') : L('sconfitta', 'loss')}</b>` : ''}${me.goals ? ` · ${me.goals} ${L('gol', me.goals === 1 ? 'goal' : 'goals')}` : ''}</div>` : ''}
       <div class="score">
         <div class="side"><span class="team"><span class="dot W"></span>${esc(TW)}</span><span class="tiny muted">${nw} ${L('giocatori', 'players')}</span></div>
@@ -1438,7 +1472,7 @@ async function viewPartite(v) {
   try { list = await loadMatches(); } catch (e) { if ($('#mlist')) $('#mlist').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   if (S.tab !== 'partite' || !$('#mlist')) return;
   draw();
-  $('#mlist').onclick = e => { if (e.target.closest('[data-yt]')) return; const hb = e.target.closest('[data-hl]'); if (hb) { e.stopPropagation(); const hm = S.matches.list.find(x => x.id === Number(hb.dataset.hl)); if (hm) openHighlight(hm); return; } const c = e.target.closest('.match'); if (c) openMatch(Number(c.dataset.id)); };
+  $('#mlist').onclick = e => { if (e.target.closest('[data-yt]')) return; const pb = e.target.closest('[data-ph]'); if (pb) { e.stopPropagation(); const pm = S.matches.list.find(x => x.id === Number(pb.dataset.ph)); if (pm) openPhoto(pm); return; } const hb = e.target.closest('[data-hl]'); if (hb) { e.stopPropagation(); const hm = S.matches.list.find(x => x.id === Number(hb.dataset.hl)); if (hm) openHighlight(hm); return; } const c = e.target.closest('.match'); if (c) openMatch(Number(c.dataset.id)); };
 }
 function openMatch(id) {
   const m = S.matches.list.find(x => x.id === id); if (!m) return;
@@ -1469,7 +1503,7 @@ function openMatch(id) {
         <div class="mx-mid"><div class="mx-score">${played ? `${m.score_w} - ${m.score_d}` : 'vs'}</div><div class="mx-sub">${esc(typeLabel(m.type))} · ${esc(fmtDate(m.date))}</div></div>
         <div class="mx-team r">${esc(TD)}</div>
       </div>
-      <div class="mx-shirts"><img src="${MAGLIE.W}" alt="${L('Maglia', 'Shirt')} ${esc(TW)}" onerror="this.style.visibility='hidden'">${hasVideo(m) ? `<div class="hl-mid">${ytBtn(m)}${hlBtn(m)}</div>` : ''}<img src="${MAGLIE.D}" alt="${L('Maglia', 'Shirt')} ${esc(TD)}" onerror="this.style.visibility='hidden'"></div>
+      <div class="mx-shirts"><img src="${MAGLIE.W}" alt="${L('Maglia', 'Shirt')} ${esc(TW)}" onerror="this.style.visibility='hidden'">${hasVideo(m) || hasPhoto(m) ? `<div class="hl-mid">${ytBtn(m)}${hlBtn(m)}${phBtn(m)}</div>` : ''}<img src="${MAGLIE.D}" alt="${L('Maglia', 'Shirt')} ${esc(TD)}" onerror="this.style.visibility='hidden'"></div>
     </div>`;
   const pres = isPres();
   // media delle medie voto delle due squadre prima di questa partita (non per il calcio a 5, che non ha voti)
@@ -1491,6 +1525,9 @@ function openMatch(id) {
   const fantaCtl = pres && S.season === S.boot.active_season && [8, 11].includes(m.type) ? `<div class="card" style="margin-top:14px"><h2 style="font-size:19px">FantaNunnaree</h2>
       <div class="small muted" style="margin-bottom:8px">${m.fanta_state === 'bloccato' ? '<b>Giornata valida</b>: questa partita usa le formazioni bloccate con lo STOP.' : 'Nessuna giornata fanta su questa partita. Le formazioni si bloccano con il pulsante STOP in Partite o nel FantaNunnaree, e vanno alla prima partita a 8 o a 11 caricata.'}</div>
       ${m.fanta_state !== 'chiuso' ? '<div class="row"><button class="btn danger sm" data-fanta="chiuso">Annulla giornata fanta</button></div>' : ''}</div>` : '';
+  const phCtl = pres ? `<div class="card" style="margin-top:14px"><h2 style="font-size:19px">Foto della partita</h2>
+      <div class="small muted" style="margin-bottom:8px">${m.has_photo ? 'C\'è già una foto: puoi sostituirla o rimuoverla.' : 'Nessuna foto. Una sola per partita: viene ridotta e compressa nel telefono prima del caricamento. La vedono i giocatori con accesso, non gli ospiti.'}</div>
+      <div class="row"><label class="btn sm primary" style="cursor:pointer">${m.has_photo ? 'Sostituisci foto' : 'Carica foto'}<input type="file" accept="image/*" data-phfile hidden></label>${m.has_photo ? '<button class="btn sm" data-ph>Vedi</button><button class="btn sm danger" data-phdel>Rimuovi</button>' : ''}<span class="tiny muted" data-phstat></span></div></div>` : '';
   const ytCtl = pres ? `<div class="card" style="margin-top:14px"><h2 style="font-size:19px">Video YouTube</h2>
       <div class="small muted" style="margin-bottom:8px">${ytOf(m) ? 'Link attuale: <a href="' + esc(ytOf(m)) + '" target="_blank" rel="noopener">' + esc(ytOf(m)) + '</a>' : 'Nessun video YouTube per questa partita.'}</div>
       <div class="row"><input type="url" id="ytUrl" placeholder="Aggiungi link YT (es. https://youtu.be/...)" value="${esc(ytOf(m) || '')}" style="flex:1;min-width:200px"><button class="btn sm primary" data-ytsave>Salva</button>${ytOf(m) ? '<button class="btn sm danger" data-ytdel>Rimuovi</button>' : ''}</div></div>` : '';
@@ -1509,7 +1546,7 @@ function openMatch(id) {
       ${canFv ? `<p class="tiny muted" id="mxNote" style="margin:4px 0">${mode === 'fv' ? fvNote() : ''}</p>` : ''}
       ${played && m.votes_open ? `<p class="tiny muted">${L('I voti compaiono al centro quando si chiudono le votazioni.', 'Ratings appear in the middle when voting closes.')}</p>` : ''}
       ${iconLegend()}
-      ${cuHtml}${fantaCtl}${voteCtl}${ytCtl}`,
+      ${cuHtml}${fantaCtl}${voteCtl}${phCtl}${ytCtl}`,
     actions
   });
   if (expTest && m.players.length) rpc('get_match_expect', { p_token: T(), p_match: m.id }).then(x => {
@@ -1561,6 +1598,15 @@ function openMatch(id) {
     mode = val; S.ui.mxMode = val; $$('#mxMode button', mo.el).forEach(b => b.classList.toggle('on', b.dataset.v === val)); redraw();
   };
   if (mo.el.querySelector('#mxMode')) { bindSeg(mo.el.querySelector('#mxMode'), setMode); if (mode === 'fv') { mode = 'voto'; setMode('fv'); } }
+  mo.el.addEventListener('change', async e => {
+    const inp = e.target.closest('[data-phfile]'); if (!inp || !inp.files?.[0]) return;
+    const st = mo.el.querySelector('[data-phstat]'); if (st) st.textContent = 'Comprimo…';
+    let img; try { img = await compressPhoto(inp.files[0]); } catch (err) { inp.value = ''; if (st) st.textContent = ''; return toast(err.message, true); }
+    if (st) st.textContent = `Carico ${Math.round(img.length * 3 / 4 / 1024)} KB…`;
+    const ok = await act(() => rpc('admin_set_match_photo', { p_token: T(), p_match: m.id, p_img: img }), 'Foto caricata');
+    inp.value = ''; if (st) st.textContent = '';
+    if (ok) { (S.photos ||= {})[m.id] = img; mo.close(); await loadMatches(true); if (S.tab === 'partite') renderTab(); openMatch(m.id); }
+  });
   mo.el.addEventListener('click', async e => {
     const vt = e.target.closest('.mx-cols .vt[title]'); if (vt && mode === 'fv') { toast(vt.getAttribute('title')); return; }
     if (e.target.closest('[data-ytsave], [data-ytdel]')) {
@@ -1570,6 +1616,12 @@ function openMatch(id) {
       return;
     }
     if (e.target.closest('[data-hl]')) { openHighlight(m); return; }
+    if (e.target.closest('[data-ph]')) { openPhoto(m); return; }
+    if (e.target.closest('[data-phdel]')) {
+      if (!await confirmBox('Rimuovere la foto di questa partita?', 'Rimuovi', true)) return;
+      if (await act(() => rpc('admin_set_match_photo', { p_token: T(), p_match: m.id, p_img: null }), 'Foto rimossa')) { delete (S.photos || {})[m.id]; mo.close(); await loadMatches(true); if (S.tab === 'partite') renderTab(); openMatch(m.id); }
+      return;
+    }
     const f = e.target.closest('[data-fanta]');
     if (f) { if (!await confirmBox('Annullare la giornata fanta di questa partita? Le formazioni bloccate per questa partita vengono cancellate.', 'Annulla giornata', true)) return; if (await act(() => rpc('admin_set_fanta', { p_token: T(), p_match: m.id, p_state: f.dataset.fanta }), 'Fatto')) { mo.close(); await refreshAll(); openMatch(m.id); } }
     const vv = e.target.closest('[data-votes]');
