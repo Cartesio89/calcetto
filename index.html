@@ -406,12 +406,13 @@ html.fanta #toast{background:#ff3d9a;color:#fff}
 .alb-slot{text-align:center;min-width:0}
 .alb-slot .alb-card{overflow:hidden}
 .alb-grid>*{min-width:0}
-.alb-b8{grid-column:1 / -1;border:2px solid #b8902e;border-radius:12px;padding:8px;background:linear-gradient(180deg,rgba(184,144,46,.14),rgba(184,144,46,.04))}
-.alb-b8-row{display:grid;grid-template-columns:repeat(var(--b8n,2),1fr);gap:8px}
-.alb-b8 .alb-card{aspect-ratio:4/3}
-.alb-b8 .alb-card:not(.full){border-color:#b8902e;background:repeating-linear-gradient(135deg,rgba(184,144,46,.10) 0 12px,transparent 12px 24px)}
-.alb-b8 .alb-card:not(.full) .n{font-size:22px;color:#b8902e;opacity:.8}
-.alb-b8-m{text-align:center;font-weight:700;font-size:13px;margin-top:6px;letter-spacing:.3px}
+.alb-b8{grid-column:1 / -1;border:3px solid #b8902e;border-radius:12px;overflow:hidden;background:radial-gradient(ellipse at 50% 30%,#1f3d25,#0c1a10);box-shadow:0 2px 8px rgba(0,0,0,.35)}
+.alb-b8-row{display:grid;grid-template-columns:repeat(var(--b8n,2),1fr)}
+.alb-b8 .alb-card{aspect-ratio:3/4;border:0;border-radius:0;background:transparent;box-shadow:none}
+.alb-b8 .alb-card:not(.full){outline:1px dashed rgba(233,196,106,.4);outline-offset:-6px}
+.alb-b8 .alb-card:not(.full) .n{font-size:22px;color:#e9c46a;opacity:.75}
+.alb-b8 .alb-card.full{border:0;box-shadow:none}
+.alb-b8-m{text-align:center;font-weight:700;font-size:13px;padding:5px 0;letter-spacing:.3px;color:#e9c46a;background:#0c1a10;border-top:1px solid rgba(184,144,46,.5)}
 .pko .btn:not(.primary){color:var(--text)}
 .alb-slot .alb-card{border-color:#7a5cff;background:repeating-conic-gradient(from 0deg at 50% 50%,rgba(122,92,255,.10) 0 10deg,rgba(240,200,60,.10) 10deg 20deg)}
 .alb-slot .alb-card .n{font-size:12px;line-height:1.15;padding:0 4px;opacity:.7;word-break:break-word;text-align:center}
@@ -3076,7 +3077,7 @@ function rulesEn({ st, gb, cs, cm, ps, pm, wb, ogm, ex1, ex2, ex3, rosterSize, l
 const ALB = { data: null, offers: null, img: {} };
 // carte "Le origini": al posto del numero mostrano la lettera (A, B, C); le Icon sono I-1, I-2, ...
 const albNum = c => { if (c && c.kind === 'origin') c.num = 'ABC'[c.variant - 1] || c.num; if (c && c.kind === 'icon') c.num = 'I-' + c.variant; if (c && c.kind === 'best8') c.num = 'B8-' + c.variant; return c; };
-// Best eight: uno slot per mese (squadra del mese), ogni slot con BEST8_N figurine orizzontali; variant = (indice mese) * BEST8_N + parte
+// Best eight: uno slot per mese (squadra del mese): un'unica immagine orizzontale divisa in BEST8_N figurine verticali che, affiancate, combaciano (come Le origini); variant = (indice mese) * BEST8_N + parte
 const BEST8 = [['2026-10', 'Ottobre 2026', 'October 2026'], ['2026-11', 'Novembre 2026', 'November 2026']];
 const BEST8_N = 2;
 async function albLoad(force) { if (force || !ALB.data) { ALB.data = await rpc('get_album', { p_token: T() }); ALB.data.cards.forEach(albNum); } return ALB.data; }
