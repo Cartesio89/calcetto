@@ -3109,6 +3109,7 @@ const pkGift = (p = {}) => {
 const pkIsGift = p => p.kind && p.kind !== 'curve';
 // le Icon hanno la stessa disponibilità delle rare (bustine, banco, regali)
 const albRareK = k => k === 'rare' || k === 'icon';
+const albBankCost = c => albRareK(c.kind) ? ALB.data.bank_rare : c.kind === 'best8' ? (ALB.data.bank_best8 ?? ALB.data.bank_normal) : ALB.data.bank_normal;
 // bustine che si possono tenere nella collezione di buste: quelle della partita e i premi per le prestazioni
 const PK_COLLECT = ['curve', 'gol8', 'difesa', 'attacco', 'consolazione', 'portiere_top', 'portiere'];
 const ALB_PRIZE = 'premi/album.bin';
@@ -3229,7 +3230,7 @@ function albViewAlbum(al, v) {
     <div class="alb-grid">${icons.map((r, i) => `<div class="alb-rare alb-icon ${i === 0 ? 'alb-rare-first' : ''}">${card(r)}</div>`).join('')}</div>` : ''}
 
     <h3 class="alb-h" style="text-align:center">🏆 ${L('Premio di completamento', 'Completion prize')}</h3>
-    <p class="tiny muted" style="text-align:center;margin:-4px 0 8px">${L('Si sblocca con tutte le figurine (rare e Icon comprese) e le 4 buste diverse collezionate chiuse.', 'Unlocks with every sticker (rares and Icons included) and the 4 different packs collected sealed.')}</p>
+    <p class="tiny muted" style="text-align:center;margin:-4px 0 8px">${L('Si sblocca con tutte le figurine (rare, Best eight e Icon comprese) e le 4 buste diverse collezionate chiuse.', 'Unlocks with every sticker (rares, Best eight and Icons included) and the 4 different packs collected sealed.')}</p>
     <div class="alb-grid"><div class="alb-prize"><div class="ph" id="albPz"><span class="n">🏆</span></div></div></div></div>`;
   if (pz.claimed) albPrizeImg().then(url => { const z = al.querySelector('#albPz'); if (z) { z.classList.add('full'); z.innerHTML = `<img src="${url}" alt="">`; } }).catch(() => {});
   al.querySelector('#albGift')?.addEventListener('click', () => albPrizeShow(v));
@@ -3328,7 +3329,7 @@ async function albOpen(pk, v) {
     if (!ov.isConnected) return;   // chiusa a metà: la lista si è già aggiornata in close()
     res.forEach(c => { albNum(c); if (!pk.test) ALB.img[c.id] = c.img; });
     const box = ov.querySelector('.cards');
-    box.innerHTML = res.map((c, i) => `<div class="fc" style="z-index:${100 - i}"><img src="${c.img}" alt="" draggable="false"><span class="tag ${c.new ? (albRareK(c.kind) ? 'rare' : '') : 'dup'}">${c.new ? (c.kind === 'icon' ? 'ICON!' : c.kind === 'rare' ? L('RARA!', 'RARE!') : L('NUOVA', 'NEW')) : L('doppione', 'duplicate')}</span><div class="nm">${c.num} · ${esc(c.label ?? albLabel(c))}</div></div>`).join('');
+    box.innerHTML = res.map((c, i) => `<div class="fc" style="z-index:${100 - i}"><img src="${c.img}" alt="" draggable="false"><span class="tag ${c.new ? (albRareK(c.kind) || c.kind === 'best8' ? 'rare' : '') : 'dup'}">${c.new ? (c.kind === 'icon' ? 'ICON!' : c.kind === 'rare' ? L('RARA!', 'RARE!') : c.kind === 'best8' ? 'BEST 8!' : L('NUOVA', 'NEW')) : L('doppione', 'duplicate')}</span><div class="nm">${c.num} · ${esc(c.label ?? albLabel(c))}</div></div>`).join('');
     ov.classList.add('reveal');
     let i = 0; const fcs = [...box.querySelectorAll('.fc')];
     const cnt = document.createElement('div'); cnt.className = 'cnt'; ov.insertBefore(cnt, ov.querySelector('.acts'));
@@ -3391,7 +3392,7 @@ async function albViewTrades(al, v) {
     <div class="card"><h3 class="alb-h">📋 ${L('Bacheca scambi', 'Trade board')}</h3>${sorted.length ? sorted.map(oRow).join('') : `<p class="small muted" style="margin:0">${L('Nessuna offerta aperta.', 'No open offers.')}</p>`}</div>
     <div class="card"><h3 class="alb-h">🎁 ${L('Regala un doppione', 'Gift a duplicate')}</h3>${dups.filter(c => !albRareK(c.kind)).length ? `<div class="row"><select id="gfC" style="flex:1;min-width:180px">${dups.filter(c => !albRareK(c.kind)).map(albOpt).join('')}</select><select id="gfP" style="flex:1;min-width:160px">${players.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select><button class="btn primary" id="gfGo">${L('Regala', 'Gift')}</button></div>` : `<p class="small muted" style="margin:0">${L('Nessun doppione da regalare (rare e Icon non si regalano).', 'No duplicates to gift (rares and Icons cannot be gifted).')}</p>`}</div>`;
   const reload = async () => { await albLoad(true); albViewTrades(al, v); };
-  $('#bkGo')?.addEventListener('click', async () => { const c = albCard(Number($('#bkC').value)); if (!await confirmBox(L(`Prendere ${c.num} · ${esc(albLabel(c))} al banco per ${albRareK(c.kind) ? A.bank_rare : A.bank_normal} doppioni? Si usano per primi i doppioni che hai in più copie.`, `Get ${c.num} · ${esc(albLabel(c))} from the bank for ${albRareK(c.kind) ? A.bank_rare : A.bank_normal} duplicates? The duplicates you have most copies of are used first.`))) return; if (await act(() => rpc('album_bank', { p_token: T(), p_card: c.id }), L('Figurina presa dal banco', 'Sticker taken from the bank'))) reload(); });
+  $('#bkGo')?.addEventListener('click', async () => { const c = albCard(Number($('#bkC').value)); if (!await confirmBox(L(`Prendere ${c.num} · ${esc(albLabel(c))} al banco per ${albBankCost(c)} doppioni? Si usano per primi i doppioni che hai in più copie.`, `Get ${c.num} · ${esc(albLabel(c))} from the bank for ${albBankCost(c)} duplicates? The duplicates you have most copies of are used first.`))) return; if (await act(() => rpc('album_bank', { p_token: T(), p_card: c.id }), L('Figurina presa dal banco', 'Sticker taken from the bank'))) reload(); });
   $('#ofGo')?.addEventListener('click', async () => { if (await act(() => rpc('album_offer', { p_token: T(), p_give: Number($('#ofG').value), p_want: Number($('#ofW').value) }), L('Offerta pubblicata', 'Offer posted'))) reload(); });
   $('#gfGo')?.addEventListener('click', async () => { const c = albCard(Number($('#gfC').value)), to = Number($('#gfP').value); if (!await confirmBox(L(`Regalare ${c.num} · ${esc(albLabel(c))} a ${esc(pname(to))}?`, `Gift ${c.num} · ${esc(albLabel(c))} to ${esc(pname(to))}?`))) return; if (await act(() => rpc('album_gift', { p_token: T(), p_to: to, p_card: c.id }), L('Regalo inviato', 'Gift sent'))) reload(); });
   al.onclick = async e => {
@@ -3427,9 +3428,11 @@ function albViewRules(al) {
       <li>${L('Si apre strappandola: trascina il dito lungo la linea in alto, poi scorri le figurine. Le nuove vanno da sole al loro posto, le altre diventano doppioni.', 'Open it by tearing: drag your finger along the line at the top, then swipe through the stickers. New ones go straight to their slot, the others become duplicates.')}</li>
       <li>${L('Puoi anche tenerla chiusa nella tua collezione di buste, in cima all\'album: c\'è un posto per ognuna delle 4 grafiche. Una busta collezionata si può aprire in qualsiasi momento, ma per il premio di completamento servono tutte e 4 chiuse.', 'You can also keep it sealed in your pack collection at the top of the album: there is one slot for each of the 4 designs. A collected pack can be opened at any time, but the completion prize needs all 4 sealed.')}</li>
       <li>${L('Le 4 rare (i premi della stagione scorsa) escono molto più di rado e hanno un numero limitato di copie.', 'The 4 rares (last season\'s awards) come out much more rarely and have a limited number of copies.')}</li>
+      <li>${L('Best eight: ogni mese la squadra del mese (TeamOfTheMonth) con le migliori medie voto, 3 riserve e modulo. Escono circa la metà delle volte di una figurina normale e contano per il premio di completamento.', 'Best eight: every month the team of the month (TeamOfTheMonth) with the best average ratings, 3 substitutes and formation. They come out about half as often as a regular sticker and count for the completion prize.')}</li>
       <li>${L('Le Icon sono a sorpresa, si aggiungono man mano (I-1, I-2, …) ed escono come le rare: molto più di rado e con copie limitate.', 'Icons are a surprise, are added over time (I-1, I-2, …) and come out like rares: much more rarely and with limited copies.')}</li></ul>
     <h3 class="alb-h">${L('Banco', 'Bank')}</h3><ul class="alb-rule">
       <li>${L(`${A.bank_normal} doppioni qualsiasi = 1 figurina normale a scelta tra quelle che ti mancano.`, `${A.bank_normal} duplicates = 1 regular sticker of your choice among the missing ones.`)}</li>
+      <li>${L(`${A.bank_best8 ?? A.bank_normal} doppioni = 1 Best eight (la squadra del mese) a scelta.`, `${A.bank_best8 ?? A.bank_normal} duplicates = 1 Best eight (team of the month) of your choice.`)}</li>
       <li>${L(`${A.bank_rare} doppioni = 1 rara o Icon, solo dopo aver completato tutte le figurine normali e finché ci sono copie disponibili.`, `${A.bank_rare} duplicates = 1 rare or Icon, only after completing all regular stickers and while copies are available.`)}</li></ul>
     <h3 class="alb-h">${L('Scambi', 'Trades')}</h3><ul class="alb-rule">
       <li>${L('Nell\'album resta sempre una copia: si scambiano solo i doppioni.', 'One copy always stays in your album: only duplicates can be traded.')}</li>
